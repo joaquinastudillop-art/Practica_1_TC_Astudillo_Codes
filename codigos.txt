@@ -1,0 +1,138 @@
+%--------CODIGO DE MATLAB PARA EL PASO 1 DE LA PRACTICA--------
+
+
+%Paso 1:
+close all; clear; clc;
+
+% 1. Cargar la tabla de datos 
+datos = readtable('data_motor.csv'); 
+
+% Extraer las columnas usando los nombres que se ven en la tabla
+t = datos.time_t_;
+u = datos.ex_signal_u_;
+y = datos.system_response_y_;
+
+% 2. Crear la gráfica
+figure('Name', 'Paso 1: Respuesta del Sistema');
+plot(t, u, 'g', 'LineWidth', 1.5); hold on; % Señal escalón en verde
+plot(t, y, 'b', 'LineWidth', 1.5);          % Respuesta en azul
+
+% Añadir detalles a la gráfica (títulos, etiquetas, leyenda y cuadrícula)
+title('Respuesta del sistema ante un escalón');
+xlabel('Tiempo (s)');
+ylabel('Amplitud');
+legend('Señal escalón u(t)', 'Respuesta del proceso y(t)', 'Location', 'southeast');
+grid on;
+
+
+
+
+
+
+%--------CODIGO DE MATLAB PARA EL PASO 2 DE LA PRACTICA--------
+
+%% PASO 2:
+
+% 1. Definir línea base (donde inicia el sistema) y 100% (donde se estabiliza)
+y_base = 0; 
+% Calculamos el promedio de los últimos datos para saber dónde se estabiliza 'y' y 'u'
+y_inf = mean(y(end-10:end)); % Debería dar cerca de 1.0
+u_inf = mean(u(end-10:end)); % Debería dar cerca de 1.5
+
+% Graficar las líneas punteadas horizontales en color NARANJA
+yline(y_base, '--', 'Linea base', 'Color', [1, 0.5, 0], 'LineWidth', 1.5);
+yline(y_inf, '--', 'Linea 100%', 'Color', [1, 0.5, 0], 'LineWidth', 1.5);
+
+% 2. Trazar la recta tangente (INTERACTIVO)
+disp('ATENCIÓN: Ve a la gráfica, haz clic en 2 puntos sobre la parte más empinada (recta) de la curva azul y presiona Enter.');
+[puntos_t, puntos_y] = ginput(2); % Espera a que des 2 clics en la gráfica
+
+% Matemáticas simples de la recta: pendiente m = (y2-y1)/(x2-x1)
+m = (puntos_y(2) - puntos_y(1)) / (puntos_t(2) - puntos_t(1));
+
+% Calcular en qué tiempo (t) la recta cruza la línea base (y_base) y la línea 100% (y_inf)
+t_cruce_base = (y_base - puntos_y(1))/m + puntos_t(1);
+t_cruce_100  = (y_inf - puntos_y(1))/m + puntos_t(1);
+
+% Graficar la recta tangente roja
+t_tangente = [t_cruce_base, t_cruce_100];
+y_tangente = [y_base, y_inf];
+plot(t_tangente, y_tangente, 'r', 'LineWidth', 1.5);
+
+
+
+
+
+
+
+%--------CODIGO DE MATLAB PARA EL PASO 3 DE LA PRACTICA--------
+
+%% PASO 3: 
+
+% Ganancia (K) es igual para todos: Cambio en Y / Cambio en U
+K = (y_inf - y_base) / (u_inf - u(1));
+
+
+% Buscamos el momento exacto en que la señal 'u' se enciende
+idx_escalon = find(u > u(1) + 0.1, 1);
+t_escalon = t(idx_escalon);
+
+% --- MÉTODO 1: Ziegler & Nichols ---
+% El retardo real es el tiempo de cruce MENOS el tiempo del escalón
+theta_ZN = t_cruce_base - t_escalon; 
+if theta_ZN < 0; theta_ZN = 0; end % Seguro por si el clic es impreciso
+tau_ZN = t_cruce_100 - t_cruce_base; 
+G_ZN = tf(K, [tau_ZN 1], 'InputDelay', theta_ZN);
+
+% --- MÉTODO 2: Miller ---
+% Buscar el tiempo donde la curva alcanza el 63.2% de su valor final
+y_63 = y_base + 0.632 * (y_inf - y_base);
+[~, idx_63] = min(abs(y - y_63)); 
+t_63 = t(idx_63);
+
+theta_Miller = theta_ZN; % Miller usa el mismo retardo que Z&N
+% Constante de tiempo = Tiempo al 63% (relativo al escalón) - retardo
+tau_Miller = (t_63 - t_escalon) - theta_Miller;
+G_Miller = tf(K, [tau_Miller 1], 'InputDelay', theta_Miller);
+
+% --- MÉTODO 3: Analítico (Método de los 2 puntos) ---
+% Se usa el 28.3% y el 63.2% 
+y_28 = y_base + 0.283 * (y_inf - y_base);
+[~, idx_28] = min(abs(y - y_28));
+t_28 = t(idx_28);
+
+tau_Analitico = 1.5 * (t_63 - t_28);
+theta_Analitico = (t_63 - t_escalon) - tau_Analitico;
+if theta_Analitico < 0; theta_Analitico = 0; end
+G_Analitico = tf(K, [tau_Analitico 1], 'InputDelay', theta_Analitico);
+
+% --- SIMULAR Y GRAFICAR TODO JUNTO ---
+figure('Name', 'Paso 3: Comparación de Métodos');
+plot(t, y, 'b', 'LineWidth', 1.5); hold on;
+
+y_sim_ZN = lsim(G_ZN, u, t);
+y_sim_Miller = lsim(G_Miller, u, t);
+y_sim_Analitico = lsim(G_Analitico, u, t);
+
+plot(t, y_sim_ZN, 'r');
+plot(t, y_sim_Miller, 'y');
+plot(t, y_sim_Analitico, 'm');
+plot(t, u, 'g'); 
+yline(y_base, '--', 'Color', [1, 0.5, 0]);
+yline(y_inf, '--', 'Color', [1, 0.5, 0]);
+
+title('Identificación gráfica');
+xlabel('Tiempo (s)'); ylabel('Amplitud');
+legend('Proceso real', 'Ziegler & Nichols', 'Miller', 'Analítico', 'Señal escalón', 'Location', 'southeast');
+grid on;
+
+% --- CÁLCULO DE SIMILITUD (PORCENTAJE DE FIT) ---
+fit_ZN = 100 * (1 - norm(y - y_sim_ZN) / norm(y - mean(y)));
+fit_Miller = 100 * (1 - norm(y - y_sim_Miller) / norm(y - mean(y)));
+fit_Analitico = 100 * (1 - norm(y - y_sim_Analitico) / norm(y - mean(y)));
+
+fprintf('\n--- RESULTADOS DE SIMILITUD (FIT) ---\n');
+fprintf('Método Ziegler & Nichols: %.2f %%\n', fit_ZN);
+fprintf('Método Miller:            %.2f %%\n', fit_Miller);
+fprintf('Método Analítico:         %.2f %%\n', fit_Analitico);
+fprintf('-------------------------------------\n');
